@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>CPU Scheduling Simulator</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="css/style.css"/>
+</head>
+<body>
+
+<canvas id="particles-canvas"></canvas>
+
+<!-- HEADER -->
+<header class="app-header">
+  <div class="container-xl">
+    <div class="header-inner">
+      <div class="header-brand">
+        <div class="brand-icon">
+          <div class="cpu-icon-anim">
+            <i class="bi bi-cpu-fill"></i>
+            <span class="cpu-pulse"></span>
+          </div>
+        </div>
+        <div>
+          <h1 class="app-title">CPU Scheduling Simulator</h1>
+          <p class="app-subtitle">FCFS · SJF · SRTF · Round Robin · Priority &nbsp;|&nbsp; OS Algorithms Visualizer</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="status-dot" id="status-dot" title="Idle"></div>
+        <span class="clock-chip"><i class="bi bi-clock"></i><span id="live-clock">00:00:00</span></span>
+        <button class="btn-ghost-sm" id="btn-compare-all" title="Run all algorithms and compare"><i class="bi bi-grid-3x3 me-1"></i>Compare All<span class="kbd-hint">C</span></button>
+        <button class="btn-reset" id="btn-reset"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset<span class="kbd-hint">R</span></button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="container-xl py-3">
+
+  <!-- STARVATION BANNER -->
+  <div class="starvation-banner" id="starvation-banner" style="display:none;" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+    <strong>Starvation Detected</strong> — Process(es) <span id="starvation-list"></span> waited significantly longer than average.
+    Consider using aging (Priority Preemptive) or switching to Round Robin.
+    <button class="starvation-close" onclick="this.parentElement.style.display='none'">×</button>
+  </div>
+
+  <!-- ══ SECTION 01: CONFIGURE ══ -->
+  <div class="app-card mb-3">
+    <div class="app-card-header">
+      <span class="section-step">01</span><span class="section-title">Configure</span>
+      <span class="section-divider"></span><span class="section-hint">Pick an algorithm · define processes · run simulation</span>
+    </div>
+    <div class="app-card-body">
+
+      <!-- Algorithm pills -->
+      <div class="subsection-label"><i class="bi bi-diagram-3"></i>Algorithm</div>
+      <div class="algo-pill-row" id="algo-selector" role="group" aria-label="Algorithm selection">
+        <button class="algo-pill active" data-algo="fcfs" data-requires-priority="false" data-requires-quantum="false">
+          <span class="pill-abbr">FCFS</span><span class="pill-name">First Come First Serve</span><span class="pill-badge badge-np">Non-preemptive</span>
+        </button>
+        <button class="algo-pill" data-algo="sjf" data-requires-priority="false" data-requires-quantum="false">
+          <span class="pill-abbr">SJF</span><span class="pill-name">Shortest Job First</span><span class="pill-badge badge-np">Non-preemptive</span>
+        </button>
+        <button class="algo-pill" data-algo="srtf" data-requires-priority="false" data-requires-quantum="false">
+          <span class="pill-abbr">SRTF</span><span class="pill-name">Shortest Remaining Time</span><span class="pill-badge badge-p">Preemptive</span>
+        </button>
+        <button class="algo-pill" data-algo="rr" data-requires-priority="false" data-requires-quantum="true">
+          <span class="pill-abbr">RR</span><span class="pill-name">Round Robin</span><span class="pill-badge badge-p">Preemptive</span>
+        </button>
+        <button class="algo-pill" data-algo="priorityNP" data-requires-priority="true" data-requires-quantum="false">
+          <span class="pill-abbr">P·NP</span><span class="pill-name">Priority Non-preemptive</span><span class="pill-badge badge-np">Non-preemptive</span>
+        </button>
+
+      </div>
+
+      <!-- Info strip -->
+      <div class="algo-info-strip">
+        <div class="ainfo-icon"><i class="bi bi-info-circle-fill"></i></div>
+        <div class="ainfo-body"><span class="ainfo-name" id="info-name"></span><span class="ainfo-sep">—</span><span id="info-desc"></span></div>
+        <div class="ainfo-tags"><span class="atag" id="info-type"></span><span class="atag atag-mono" id="info-complexity"></span></div>
+      </div>
+
+      <hr class="section-rule"/>
+
+      <!-- Process table header row -->
+      <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+        <div class="subsection-label mb-0"><i class="bi bi-table"></i>Process Table <span class="proc-count-badge ms-1" id="proc-count">0 processes</span></div>
+        <div class="d-flex gap-2">
+          <button class="btn-ghost-sm" id="btn-sample"><i class="bi bi-magic me-1"></i>Sample Data</button>
+          <button class="btn-ghost-sm btn-ghost-danger" id="btn-clear"><i class="bi bi-trash me-1"></i>Clear All</button>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table class="proc-table priority-hidden" id="process-table">
+          <thead>
+            <tr>
+              <th class="col-num">#</th>
+              <th class="col-pid">Process ID</th>
+              <th class="col-at">Arrival Time<span class="th-hint">≥ 0</span></th>
+              <th class="col-bt">Burst Time<span class="th-hint">&gt; 0</span></th>
+              <th class="col-pr" id="priority-col-header">Priority<span class="th-hint">1 = highest</span></th>
+              <th class="col-del"></th>
+            </tr>
+          </thead>
+          <tbody id="process-tbody"></tbody>
+        </table>
+      </div>
+      <div class="table-footer">
+        <div class="validation-area" id="table-validation-msg" role="alert" aria-live="polite"></div>
+        <button class="btn-add-row" id="btn-add-row"><i class="bi bi-plus-circle me-1"></i>Add Process</button>
+      </div>
+
+      <hr class="section-rule"/>
+
+      <!-- Controls row -->
+      <div class="controls-row">
+
+        <!-- Time quantum -->
+        <div class="quantum-wrap" id="quantum-panel" style="display:none;">
+          <label class="quantum-label" for="time-quantum"><i class="bi bi-stopwatch-fill"></i>Quantum</label>
+          <div class="quantum-input-group">
+            <input type="number" id="time-quantum" class="quantum-input" min="1" max="99" value="2"/>
+            <span class="quantum-unit">u</span>
+          </div>
+          <span class="quantum-error" id="quantum-error"></span>
+        </div>
+
+        <!-- Context switch time -->
+        <div class="quantum-wrap opt-panel">
+          <label class="quantum-label" for="cs-time"><i class="bi bi-shuffle"></i>CS Overhead</label>
+          <div class="quantum-input-group">
+            <input type="number" id="cs-time" class="quantum-input" min="0" max="5" value="0"/>
+            <span class="quantum-unit">u</span>
+          </div>
+        </div>
+
+
+
+        <div class="flex-grow-1"></div>
+
+        <!-- Run button -->
+        <button class="btn-run" id="btn-simulate" disabled>
+          <span class="btn-run-content">
+            <i class="bi bi-play-circle-fill btn-run-icon"></i>
+            <span class="btn-run-text">Run Simulation</span>
+          </span>
+          <span class="btn-run-loading d-none">
+            <span class="spinner-border spinner-border-sm me-2" role="status"></span>Simulating…
+          </span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ RR QUANTUM ANALYSIS (shown only when RR selected) ══ -->
+  <div class="app-card mb-3 rr-qa-card" id="rr-qa-card" style="display:none;">
+    <div class="app-card-header">
+      <span class="section-step">⏱</span><span class="section-title">RR Quantum Analysis</span>
+      <span class="section-divider"></span>
+      <span class="section-hint">Compare multiple time quantums on the same process set</span>
+    </div>
+    <div class="app-card-body">
+      <div class="rr-qa-input-row">
+        <div class="rr-qa-input-wrap">
+          <label class="quantum-label" for="rr-qa-quantums"><i class="bi bi-stopwatch-fill"></i>Quantums</label>
+          <input type="text" id="rr-qa-quantums" class="rr-qa-input" placeholder="1, 2, 4, 8" autocomplete="off" spellcheck="false"/>
+          <span class="rr-qa-hint">comma-separated, e.g. 1, 2, 4, 8</span>
+        </div>
+        <button class="btn-run rr-qa-btn" id="btn-rr-qa" type="button">
+          <span class="btn-run-content">
+            <i class="bi bi-bar-chart-steps btn-run-icon"></i>
+            <span class="btn-run-text">Analyse</span>
+          </span>
+          <span class="btn-run-loading d-none">
+            <span class="spinner-border spinner-border-sm me-2" role="status"></span>Analysing…
+          </span>
+        </button>
+      </div>
+      <span class="rr-qa-error" id="rr-qa-error"></span>
+
+      <!-- Results (hidden until Analyse is clicked) -->
+      <div id="rr-qa-results" style="display:none;">
+        <hr class="section-rule"/>
+
+        <!-- Comparison table -->
+        <div class="subsection-label"><i class="bi bi-table"></i>Quantum Comparison</div>
+        <div class="table-responsive mb-3">
+          <table class="results-table cmp-table" id="rr-qa-table">
+            <thead>
+              <tr>
+                <th>Quantum</th><th>Avg WT ↓</th><th>Avg TAT ↓</th>
+                <th>Avg RT ↓</th><th>Context Switches</th><th>Timeline Length</th><th>Verdict</th>
+              </tr>
+            </thead>
+            <tbody id="rr-qa-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Chart -->
+        <div class="subsection-label"><i class="bi bi-graph-up"></i>Visual Comparison</div>
+        <div class="chart-area chart-area-tall mb-3"><canvas id="chart-rr-qa"></canvas></div>
+
+        <!-- Insights -->
+        <div class="subsection-label"><i class="bi bi-lightbulb"></i>Insights</div>
+        <div id="rr-qa-insights" class="rr-qa-insights"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ RESULTS SECTION ══ -->
+  <div id="results-section" style="display:none;">
+
+    <!-- Stats bar: now includes Response Time -->
+    <div class="stats-bar mb-3">
+      <div class="stat-item"><span class="stat-label">Algorithm</span><span class="stat-value stat-value-name" id="stat-algo-name">—</span></div>
+      <div class="stat-divider"></div>
+      <div class="stat-item"><span class="stat-label">Avg. Waiting</span><span class="stat-value" id="metric-awt">—</span><span class="stat-unit">units</span></div>
+      <div class="stat-divider"></div>
+      <div class="stat-item"><span class="stat-label">Avg. Turnaround</span><span class="stat-value" id="metric-atat">—</span><span class="stat-unit">units</span></div>
+      <div class="stat-divider"></div>
+      <div class="stat-item"><span class="stat-label">Avg. Response</span><span class="stat-value stat-value-orange" id="metric-art">—</span><span class="stat-unit">units</span></div>
+      <div class="stat-divider"></div>
+      <div class="stat-item"><span class="stat-label">CPU Util.</span><span class="stat-value stat-value-blue" id="metric-cpu">—</span><span class="stat-unit">%</span></div>
+      <div class="stat-divider"></div>
+      <div class="stat-item"><span class="stat-label">Throughput</span><span class="stat-value stat-value-blue" id="metric-throughput">—</span><span class="stat-unit">P/u</span></div>
+    </div>
+
+    <!-- ══ GANTT ══ -->
+    <div class="app-card mb-3">
+      <div class="app-card-header">
+        <span class="section-step">02</span><span class="section-title">Gantt Chart</span>
+        <span class="section-divider"></span>
+        <span class="gantt-algo-tag" id="gantt-algo-badge">FCFS</span>
+        <div class="ms-auto d-flex align-items-center gap-3">
+          <label class="zoom-label-text"><i class="bi bi-zoom-in me-1"></i><span id="zoom-label">48px/u</span></label>
+          <input type="range" id="gantt-zoom" class="gantt-zoom-slider" min="16" max="96" value="48" step="8"/>
+        </div>
+      </div>
+      <div class="app-card-body">
+        <div class="gantt-scroll" id="gantt-scroll"><div id="gantt-container"></div></div>
+      </div>
+    </div>
+
+    <!-- ══ STATE TIMELINE ══ -->
+    <div class="app-card mb-3">
+      <div class="app-card-header">
+        <span class="section-step">03</span><span class="section-title">Process State Timeline</span>
+        <span class="section-divider"></span>
+        <span class="section-hint">waiting · running · done per process over time</span>
+        <div class="ms-auto d-flex gap-2 align-items-center">
+          <span class="stl-legend-item"><span class="stl-legend-dot stl-legend-wait"></span>Waiting</span>
+          <span class="stl-legend-item"><span class="stl-legend-dot stl-legend-run"></span>Running</span>
+          <span class="stl-legend-item"><span class="stl-legend-dot stl-legend-done"></span>Done</span>
+        </div>
+      </div>
+      <div class="app-card-body pb-2">
+        <div class="stl-scroll"><div id="state-timeline-body"></div></div>
+      </div>
+    </div>
+
+    <!-- ══ RESULTS + CHART ══ -->
+    <div class="app-card mb-3">
+      <div class="app-card-header">
+        <span class="section-step">04</span><span class="section-title">Results &amp; Analysis</span>
+        <div class="ms-auto d-flex gap-2">
+          <button class="btn-ghost-sm" id="btn-export-csv"><i class="bi bi-filetype-csv me-1"></i>Export CSV</button>
+          <button class="btn-ghost-sm" id="btn-export-txt"><i class="bi bi-file-text me-1"></i>Export TXT</button>
+        </div>
+      </div>
+      <!-- Bootstrap tabs -->
+      <ul class="nav nav-tabs app-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-metrics" type="button">
+            <i class="bi bi-grid-3x3-gap me-1"></i>Metrics
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-chart" type="button">
+            <i class="bi bi-bar-chart-fill me-1"></i>Chart
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-formula" type="button">
+            <i class="bi bi-function me-1"></i>Formulas
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-trace" type="button">
+            <i class="bi bi-list-ol me-1"></i>Trace Log
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-compare" type="button">
+            <i class="bi bi-bar-chart-steps me-1"></i>Compare All
+          </button>
+        </li>
+      </ul>
+
+      <div class="tab-content">
+
+        <!-- Tab: Metrics table -->
+        <div class="tab-pane fade show active" id="tab-metrics" role="tabpanel">
+          <div class="table-responsive">
+            <table class="results-table" id="results-table">
+              <thead>
+                <tr>
+                  <th>Process</th><th>Arrival</th><th>Burst</th>
+                  <th class="priority-col">Priority</th>
+                  <th>Completion</th>
+                  <th class="wt-cell">Waiting</th>
+                  <th class="tat-cell">Turnaround</th>
+                  <th class="rt-cell">Response</th>
+                </tr>
+              </thead>
+              <tbody id="results-tbody"></tbody>
+              <tfoot id="results-tfoot"></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab: Chart -->
+        <div class="tab-pane fade" id="tab-chart" role="tabpanel">
+          <div class="chart-area"><canvas id="chart-compare"></canvas></div>
+        </div>
+
+        <!-- Tab: Formulas -->
+        <div class="tab-pane fade" id="tab-formula" role="tabpanel">
+          <div class="formula-panel">
+            <div class="formula-header">
+              <i class="bi bi-function text-accent me-2"></i>
+              Academic Formulas — substituted with values from first process
+            </div>
+            <div id="formula-values" class="formula-body">
+              <div class="formula-empty">Run a simulation to see formula substitutions.</div>
+            </div>
+            <div class="formula-defs">
+              <div class="formula-def-row"><span class="formula-term">AT</span><span class="formula-meaning">Arrival Time — when the process enters the system</span></div>
+              <div class="formula-def-row"><span class="formula-term">BT</span><span class="formula-meaning">Burst Time — total CPU execution time required</span></div>
+              <div class="formula-def-row"><span class="formula-term">CT</span><span class="formula-meaning">Completion Time — when the process finishes execution</span></div>
+              <div class="formula-def-row"><span class="formula-term">TAT</span><span class="formula-meaning">Turnaround Time = CT − AT (total time in system)</span></div>
+              <div class="formula-def-row"><span class="formula-term">WT</span><span class="formula-meaning">Waiting Time = TAT − BT (time spent not running)</span></div>
+              <div class="formula-def-row"><span class="formula-term">RT</span><span class="formula-meaning">Response Time = First CPU access − AT (interactivity metric)</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Trace log -->
+        <div class="tab-pane fade" id="tab-trace" role="tabpanel">
+          <div class="trace-log-panel">
+            <div class="trace-toolbar">
+              <span class="trace-toolbar-label"><i class="bi bi-list-ol me-1 text-accent"></i>Decision Trace</span>
+              <span class="trace-toolbar-hint">Every scheduling decision the algorithm made, in order</span>
+            </div>
+            <div id="trace-log-body" class="trace-log-body"></div>
+          </div>
+        </div>
+
+        <!-- Tab: Compare all -->
+        <div class="tab-pane fade" id="tab-compare" role="tabpanel">
+          <div class="p-3">
+            <div class="cmp-hint mb-3">
+              <i class="bi bi-info-circle me-1 text-accent"></i>
+              Click <strong>Compare All</strong> in the header to run every algorithm on the same process set simultaneously.
+              <span class="best-star ms-1" title="Best value">★</span> marks the best value in each column.
+            </div>
+            <div class="table-responsive mb-3">
+              <table class="results-table cmp-table">
+                <thead>
+                  <tr>
+                    <th>Algorithm</th><th>Avg WT ↓</th><th>Avg TAT ↓</th>
+                    <th>Avg RT ↓</th><th>CPU Util ↑</th><th>Throughput ↑</th><th>Starvation</th>
+                  </tr>
+                </thead>
+                <tbody id="comparison-tbody">
+                  <tr><td colspan="7" class="cmp-empty">Run Compare All to populate this table.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="chart-area chart-area-tall"><canvas id="chart-comparison"></canvas></div>
+          </div>
+        </div>
+
+      </div><!-- /tab-content -->
+    </div><!-- /results + chart card -->
+
+  </div><!-- /results-section -->
+</main>
+
+<footer class="app-footer">
+  <div class="container-xl">
+    <div class="footer-inner">
+      <div class="footer-brand-row">
+        <i class="bi bi-cpu-fill"></i>
+        <span>CPU Scheduling Simulator</span>
+        <span class="footer-version">v2.0</span>
+      </div>
+      <div class="footer-meta-row">
+        <span>5 Algorithms</span>
+        <span class="footer-sep">·</span>
+        <span>Gantt Chart</span>
+        <span class="footer-sep">·</span>
+        <span>State Timeline</span>
+        <span class="footer-sep">·</span>
+        <span>Trace Log</span>
+        <span class="footer-sep">·</span>
+        <span>Comparison Mode</span>
+        <span class="footer-sep">·</span>
+        <span>CSV/TXT Export</span>
+      </div>
+      <div class="footer-meta-row" style="margin-top:2px;color:var(--text-3);">
+        <span>OS Algorithms Visualizer · Built with HTML · CSS · JavaScript · Chart.js · Bootstrap 5</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<!-- Scripts -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="js/utils.js"></script>
+<script src="js/sampleData.js"></script>
+<script src="js/validation.js"></script>
+<script src="js/algorithms/fcfs.js"></script>
+<script src="js/algorithms/sjf.js"></script>
+<script src="js/algorithms/srtf.js"></script>
+<script src="js/algorithms/roundRobin.js"></script>
+<script src="js/algorithms/priorityNP.js"></script>
+<script src="js/algorithms/scheduler.js"></script>
+<script src="js/gantt.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/traceLog.js"></script>
+<script src="js/stateTimeline.js"></script>
+<script src="js/comparison.js"></script>
+<script src="js/exportReport.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/rrQuantumCompare.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
